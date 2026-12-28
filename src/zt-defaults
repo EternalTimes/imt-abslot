@@ -1,0 +1,10 @@
+#!/bin/sh
+[ -f /data/.imt-layout ] || exit 1
+uci -q get zerotier.global >/dev/null || exit 0
+uci set zerotier.global.config_path='/data/config/zerotier'
+uci set zerotier.global.copy_config_path='0'
+if [ -s /data/config/zerotier/identity.secret ]; then
+    uci -q delete zerotier.global.secret || true
+fi
+uci commit zerotier
+exit 0

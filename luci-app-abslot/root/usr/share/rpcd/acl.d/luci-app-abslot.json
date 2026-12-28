@@ -1,0 +1,31 @@
+{
+  "luci-app-abslot": {
+    "description": "A/B storage and shared application management",
+    "read": {
+      "ubus": {
+        "abslot": [
+          "status",
+          "verify"
+        ],
+        "luci": [
+          "getMountPoints"
+        ],
+        "system": [
+          "board"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "abslot": [
+          "update",
+          "rollback",
+          "disable"
+        ],
+        "imt.ab": [
+          "rollback"
+        ]
+      }
+    }
+  }
+}

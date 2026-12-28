@@ -1,0 +1,22 @@
+#!/bin/sh
+mode=$(sed -n 's/.* imt.mode=\([^ ]*\).*/\1/p' /proc/cmdline)
+case "$mode" in
+    trial|button|fallback) ;;
+    *) exit 0 ;;
+esac
+healthy=0
+for round in $(seq 1 48); do
+    sleep 10
+    if timeout 16 /sbin/abctl health; then
+        healthy=$((healthy+1))
+        if [ "$healthy" -ge 18 ] && timeout 15 /sbin/abctl accept; then
+            logger -t imt-ab "Confirmed current slot"
+            exit 0
+        fi
+    else
+        healthy=0
+    fi
+done
+logger -t imt-ab "Health checks failed, restarting"
+sync
+reboot

@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ "$(cut -d. -f1 /proc/uptime)" -gt 60 ] && [ "$ACTION" = released ] && [ "$SEEN" -ge 5 ]; then
+    /sbin/abctl rollback
+fi
+return 0

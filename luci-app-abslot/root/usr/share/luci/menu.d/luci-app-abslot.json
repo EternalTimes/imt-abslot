@@ -1,0 +1,15 @@
+{
+  "admin/system/abslot": {
+    "title": "A/B 分区与应用",
+    "order": 72,
+    "action": {
+      "type": "view",
+      "path": "abslot"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-abslot"
+      ]
+    }
+  }
+}

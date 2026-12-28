@@ -1,0 +1,96 @@
+#!/bin/sh
+. /usr/share/libubox/jshn.sh
+
+apps="mihomo cloudflared yq nexusd mantle openclash 7z btop htop jq"
+
+shared_ready() {
+    grep -q '^/dev/mmcblk0p4 /data ext4 rw,' /proc/mounts &&
+        [ "$(cat /data/.imt-layout 2>/dev/null)" = shared-v2 ]
+}
+
+status() {
+    state=$(/sbin/abctl status) || return 1
+    json_load "$state" || return 1
+    json_get_var layout layout
+    [ "$layout" = shared-v2 ] || return 1
+    json_add_array partitions
+    for n in 1 2 3 4; do
+        sectors=$(cat "/sys/class/block/mmcblk0p$n/size") || return 1
+        json_add_int "" "$sectors"
+    done
+    json_close_array
+    online=0
+    shared_ready && online=1
+    json_add_boolean shared "$online"
+    json_add_array issues
+    for issue in $(/usr/libexec/abslot-check paths); do json_add_string "" "$issue"; done
+    json_close_array
+    json_add_array apps
+    for name in $apps; do
+        base="/data/apps/$name"
+        json_add_object ""
+        json_add_string name "$name"
+        if [ "$online" = 1 ]; then
+            json_add_string current "$(readlink "$base/current")"
+            json_add_string previous "$(readlink "$base/previous")"
+            json_add_int kib "$(du -sk "$base" 2>/dev/null | cut -f1)"
+            if [ -s "/data/update/apps/$name/manifest.sig" ]; then
+                json_add_boolean staged 1
+            fi
+        fi
+        json_close_object
+    done
+    json_close_array
+    json_add_array paths
+    for path in /etc/config/network /etc/config/firewall /etc/config/nikki /etc/nikki/mixin.yaml \
+        /etc/nikki/profiles /etc/nikki/subscriptions /etc/nikki/run /etc/openclash /etc/g94nexus \
+        /etc/cloudflared /etc/dropbear /lib/apk/db /etc/apk /var/cache/apk /tmp/upload.apk; do
+        json_add_object ""
+        json_add_string path "$path"
+        dest=$(readlink -f "$path" 2>/dev/null || readlink "$path")
+        json_add_string target "${dest:-$path}"
+        json_close_object
+    done
+    json_close_array
+    json_dump
+}
+
+operation() {
+    json_load "$request" || return 1
+    json_get_var name name
+    case "$name" in
+        mihomo|cloudflared|yq|nexusd|mantle|openclash|7z|btop|htop|jq) ;;
+        *) return 1 ;;
+    esac
+    shared_ready || return 1
+    action=$1
+    if [ "$action" != verify ]; then
+        state=$(/sbin/abctl status) || return 1
+        json_load "$state" || return 1
+        json_get_vars active confirmed queued layout
+        [ "$layout" = shared-v2 ] && [ "$active" = "$confirmed" ] && [ "$queued" = NONE ] || return 1
+    fi
+    case "$action" in
+        verify|rollback) set -- "$action" "$name" ;;
+        disable) set -- remove "$name" ;;
+        update) set -- upgrade "$name" "/data/update/apps/$name" ;;
+        *) return 1 ;;
+    esac
+    if /sbin/appctl "$@" >/dev/null 2>&1; then
+        echo '{"ok":true}'
+    else
+        echo '{"ok":false}'
+    fi
+}
+
+case "$1" in
+    list) echo '{"status":{},"verify":{"name":"String"},"rollback":{"name":"String"},"disable":{"name":"String"},"update":{"name":"String"}}' ;;
+    call)
+        read -r request || true
+        case "$2" in
+            status) status ;;
+            verify|rollback|disable|update) operation "$2" ;;
+            *) exit 1 ;;
+        esac ;;
+    *) exit 1 ;;
+esac

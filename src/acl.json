@@ -1,0 +1,19 @@
+{
+  "imt-ab": {
+    "description": "IMT A/B system slots",
+    "read": {
+      "ubus": {
+        "imt.ab": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "imt.ab": [
+          "rollback"
+        ]
+      }
+    }
+  }
+}

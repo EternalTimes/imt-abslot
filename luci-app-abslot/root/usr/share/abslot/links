@@ -1,0 +1,17 @@
+/usr/libexec/mihomo /data/apps/mihomo/current/mihomo
+/usr/bin/cloudflared /data/apps/cloudflared/current/cloudflared
+/usr/bin/yq /data/apps/yq/current/yq
+/usr/bin/library /data/apps/yq/current/library
+/usr/bin/nexusd /data/apps/nexusd/current/nexusd
+/etc/g94nexus/core/mantle-core /data/apps/mantle/current/mantle-core
+/etc/openclash/core/clash_meta /data/apps/openclash/current/clash_meta
+/usr/bin/7zz /data/apps/7z/current/7zz
+/usr/bin/btop /data/apps/btop/current/btop
+/usr/bin/htop /data/apps/htop/current/htop
+/usr/bin/jq /data/apps/jq/current/jq
+/etc/nikki/run /data/cache/nikki
+/etc/nikki/profiles /data/config/nikki/profiles
+/etc/nikki/subscriptions /data/config/nikki/subscriptions
+/etc/openclash /data/config/openclash
+/etc/cloudflared /data/config/cloudflared
+/etc/g94nexus /data/config/g94nexus

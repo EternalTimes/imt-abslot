@@ -1,0 +1,15 @@
+{
+  "admin/system/imt-ab": {
+    "title": "A/B 系统与回滚",
+    "order": 72,
+    "action": {
+      "type": "view",
+      "path": "imt-ab"
+    },
+    "depends": {
+      "acl": [
+        "imt-ab"
+      ]
+    }
+  }
+}

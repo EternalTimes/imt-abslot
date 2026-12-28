@@ -1,0 +1,33 @@
+#!/bin/sh
+# Only print fixed path names, never configuration values.
+case "$1" in
+    idle)
+        . /usr/share/libubox/jshn.sh
+        state=$(/sbin/abctl status) || exit 1
+        json_load "$state" || exit 1
+        json_get_vars active confirmed queued layout
+        [ "$layout" = shared-v2 ] && [ "$active" = "$confirmed" ] && [ "$queued" = NONE ]
+        ;;
+    paths)
+        if ! grep -q '^/dev/mmcblk0p4 /data ext4 rw,' /proc/mounts ||
+           [ "$(cat /data/.imt-layout 2>/dev/null)" != shared-v2 ]; then
+            echo /data
+            exit 0
+        fi
+        while read -r file target; do
+            if [ "$(readlink "$file")" != "$target" ]; then
+                echo "$file"
+                continue
+            fi
+            case "$file" in
+                /usr/bin/7zz|/usr/bin/btop|/usr/bin/htop) continue ;;
+            esac
+            [ -e "$file" ] || echo "$file"
+        done < /usr/share/abslot/links
+        for file in /sbin/abctl /sbin/appctl /usr/libexec/package-manager-call; do
+            grep -q '# abslot-coordinator' "$file" || echo "$file"
+        done
+        grep -q 'abctl install' /sbin/sysupgrade || echo /sbin/sysupgrade
+        ;;
+    *) exit 1 ;;
+esac

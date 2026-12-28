@@ -1,0 +1,13 @@
+#!/bin/sh
+case "$1" in
+    list) echo '{"status":{},"rollback":{}}' ;;
+    call)
+        read -r request || true
+        case "$2" in
+            status) /sbin/abctl status ;;
+            rollback)
+                /sbin/abctl rollback >/dev/null || exit 1
+                echo '{}' ;;
+            *) exit 1 ;;
+        esac ;;
+esac

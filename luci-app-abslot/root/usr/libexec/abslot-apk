@@ -1,0 +1,24 @@
+#!/bin/sh
+# Called by LuCI after the stock argument normalization and UI lock.
+set -eu
+[ "$1" = apk ] || exit 1
+shift
+case "$1" in
+    update) exec /usr/bin/apk "$@" ;;
+    add|del|upgrade) ;;
+    *) echo 'A/B 分区保护不支持强制覆盖或强制删除依赖。' >&2; exit 1 ;;
+esac
+/usr/libexec/abslot-check idle || { echo '请先完成 A/B 试启动。' >&2; exit 1; }
+protected='(7z|btop|htop|jq|cloudflared|mihomo|mihomo-alpha|yq|base-files|kernel|luci-app-package-manager|luci-app-openclash|luci-app-nikki|nikki|luci-app-abslot)'
+for arg in "$@"; do
+    if printf '%s\n' "$arg" | grep -Eq "^$protected([=<>~@]|$)"; then
+        echo "该组件由系统镜像或共享应用管理，请前往 A/B 分区与应用。" >&2
+        exit 1
+    fi
+done
+plan=$(/usr/bin/apk --simulate "$@" 2>&1) || { echo "$plan" >&2; exit 1; }
+if printf '%s\n' "$plan" | grep -Eq "^\\([ 0-9]+/[0-9]+\\) [A-Za-z]+ $protected( |$)"; then
+    echo 'APK 事务涉及受保护的系统或共享组件，请使用对应的签名包。' >&2
+    exit 1
+fi
+exec /usr/bin/apk "$@"

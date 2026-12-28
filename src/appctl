@@ -1,0 +1,80 @@
+#!/bin/sh
+set -eu
+umask 077
+die() { echo "$*" >&2; exit 1; }
+store=/data/apps
+grep -q '^/dev/mmcblk0p4 /data ext4 rw,' /proc/mounts || die 'Shared partition unavailable'
+[ "$(cat /data/.imt-layout)" = shared-v2 ] || die 'Incompatible shared partition'
+action=${1:-list}
+name=${2:-}
+check_name() {
+    case "$1" in ''|.*|*[!a-zA-Z0-9_-]*) die 'Invalid application name' ;; esac
+}
+version() { readlink "$1" 2>/dev/null || echo '-'; }
+if [ "$action" = list ]; then
+    printf '%-16s %-30s %s\n' APP CURRENT PREVIOUS
+    for base in "$store"/*; do
+        [ -d "$base" ] || continue
+        printf '%-16s %-30s %s\n' "${base##*/}" "$(version "$base/current")" "$(version "$base/previous")"
+    done
+    exit 0
+fi
+check_name "$name"
+base=$store/$name
+[ -d "$base/versions" ] || die 'Unknown app'
+# abctl already holds the update lock during preflight. Resolve current once.
+if [ "$action" = verify ]; then
+    cd "$base/current"
+    exec sha256sum -c SHA256SUMS
+fi
+exec 9>/var/lock/imt-ab.lock
+flock -n 9 || die 'Another update is in progress'
+switch_link() {
+    ln -sfnT "$2" "$base/.switch"
+    mv -fT "$base/.switch" "$base/$1"
+}
+current=$(version "$base/current")
+case "$action" in
+    install|upgrade)
+        bundle=$(readlink -f "${3:-/data/update/apps/$name}")
+        stage=$(mktemp -d "$base/.stage.XXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        cp "$bundle"/manifest "$bundle"/manifest.sig "$bundle"/payload.tgz "$stage/"
+        cd "$stage"
+        usign -V -p /etc/imt-ab.pub -m manifest -x manifest.sig
+        read -r type app tag sha < manifest
+        [ "$type" = imt-app-v2 ] && [ "$app" = "$name" ] || die 'Wrong package'
+        check_name "$tag"
+        echo "$sha  payload.tgz" | sha256sum -c -
+        next=versions/$tag
+        mkdir files
+        chmod 755 files
+        tar xzf payload.tgz -C files
+        if [ -d files/lib ]; then chmod 755 files/lib; fi
+        (cd files && sha256sum -c SHA256SUMS)
+        if [ -d "$base/$next" ]; then
+            cmp files/SHA256SUMS "$base/$next/SHA256SUMS" || die 'Version conflict'
+            (cd "$base/$next" && sha256sum -c SHA256SUMS)
+        else
+            mv -T files "$base/$next"
+        fi
+        ;;
+    rollback) next=$(version "$base/previous") ;;
+    remove)
+        case "$name" in 7z|btop|htop) ;; *) die 'Required application, removal blocked' ;; esac
+        [ "$current" != - ] || exit 0
+        switch_link previous "$current"
+        rm "$base/current"
+        sync
+        echo 'Disabled. Rollback restores this version.'
+        exit 0 ;;
+    *) die 'appctl list | verify NAME | install NAME DIR | upgrade NAME DIR | rollback NAME | remove NAME' ;;
+esac
+[ "$next" != - ] && [ -d "$base/$next" ] || die 'No previous version'
+(cd "$base/$next" && sha256sum -c SHA256SUMS)
+[ "$current" != "$next" ] || exit 0
+if [ "$current" != - ]; then switch_link previous "$current"; fi
+sync
+switch_link current "$next"
+sync
+echo "$name -> $next. Restart the affected service to use the selected version."

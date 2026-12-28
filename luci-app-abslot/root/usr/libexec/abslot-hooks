@@ -1,0 +1,77 @@
+#!/bin/sh
+set -eu
+folder=/usr/share/abslot
+views=/www/luci-static/resources/view
+legacy=/usr/share/luci/menu.d/imt-ab.json
+saved=$folder/original
+mkdir -p "$saved"
+case "$1" in
+    install|remove) ;;
+    *) exit 1 ;;
+esac
+for page in package-manager system/flash system/mounts nikki/profile nikki/app nikki/editor; do
+    file=$views/$page.js
+    [ -f "$file" ] || continue
+    backup=$saved/$(echo "$page" | tr / _).js
+    if grep -q '^// luci-app-abslot$' "$file"; then
+        [ -f "$backup" ] || continue
+        if [ "$1" = remove ]; then
+            mv -f "$backup" "$file"
+            continue
+        fi
+    else
+        [ "$1" = install ] || continue
+        grep -q 'return view.extend({' "$file" || continue
+        cp -p "$file" "$backup"
+    fi
+    temp=$(mktemp "$file.XXXXXX")
+    sed 's/return view.extend({/return abslotExtend({/' "$backup" > "$temp"
+    if [ "$page" = system/mounts ]; then
+        sed -i 's|umount=true;|umount=tm.mount!=="/data";|' "$temp"
+    fi
+    if [ "$page" = system/flash ]; then
+        sed -i "/^o=s.option(form.SectionValue,.*Flash new firmware image.*this.handleSysupgrade.*;}$/d" "$temp"
+    fi
+    echo >> "$temp"
+    sed "s|AB_PAGE|$page|" "$folder/hook.js" >> "$temp"
+    chmod 644 "$temp"
+    mv -f "$temp" "$file"
+done
+for file in /sbin/abctl /sbin/appctl /usr/libexec/package-manager-call; do
+    [ -f "$file" ] || continue
+    backup="$saved/${file##*/}"
+    if grep -q '# abslot-coordinator' "$file"; then
+        [ -f "$backup" ] || continue
+        if [ "$1" = remove ]; then
+            mv -f "$backup" "$file"
+            continue
+        fi
+    else
+        [ "$1" = install ] || continue
+        cp -p "$file" "$backup"
+    fi
+    temp=$(mktemp "$file.XXXXXX")
+    case "$file" in
+        */package-manager-call)
+            sed 's|^\([[:space:]]*\)\$cmd \$action "\$@" </dev/null >/tmp/ipkg.out 2>/tmp/ipkg.err$|\1/usr/libexec/abslot-apk $cmd $action "$@" </dev/null >/tmp/ipkg.out 2>/tmp/ipkg.err # abslot-coordinator|' "$backup" > "$temp" ;;
+        *)
+            sed '/^flock -n 9 /a . /usr/share/abslot/transaction.sh # abslot-coordinator' "$backup" > "$temp" ;;
+    esac
+    if grep -q '# abslot-coordinator' "$temp"; then
+        chmod 755 "$temp"
+        mv -f "$temp" "$file"
+    else
+        rm -f "$temp"
+        logger -t abslot "Unrecognized integration point: $file"
+    fi
+done
+if [ "$1" = install ]; then
+    if [ -f "$legacy" ]; then mv "$legacy" "$saved/imt-ab.json"; fi
+elif [ -f "$saved/imt-ab.json" ]; then
+    mv "$saved/imt-ab.json" "$legacy"
+fi
+rm -f /tmp/luci-indexcache.*.json
+if [ -S /var/run/ubus/ubus.sock ] && pidof rpcd >/dev/null; then
+    /etc/init.d/rpcd reload
+fi
+exit 0

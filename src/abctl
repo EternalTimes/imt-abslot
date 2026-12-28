@@ -1,0 +1,127 @@
+#!/bin/sh
+set -eu
+umask 077
+disk=/dev/mmcblk0
+fail() { echo "$*" >&2; exit 1; }
+read_tag() {
+    dd if="$disk" bs=512 skip="$1" count=1 2>/dev/null | head -c 4
+}
+write_tag() {
+    # Full sector, never a partial read-modify-write across two records.
+    printf '%-512s' "$2" | dd of="$disk" bs=512 seek="$1" conv=notrunc,fsync 2>/dev/null
+    [ "$(read_tag "$1")" = "$2" ] || fail "state write failed"
+}
+confirm_slot() {
+    write_tag 49152 "$1$1$1$1"
+    write_tag 49160 "$1$1$1$1"
+    write_tag 49168 NONE
+}
+load_state() {
+    [ "$(cat /tmp/sysinfo/board_name)" = friendlyarm,nanopi-r2s ] || fail "wrong board"
+    for part in 1 2 3 4; do
+        case "$part" in
+            1) start=65536; size=32768 ;;
+            2) start=131072; size=8388608 ;;
+            3) start=8519680; size=8388608 ;;
+            4) start=16908288; size=43909120 ;;
+        esac
+        base=/sys/class/block/mmcblk0p$part
+        [ "$(cat "$base/start")" = "$start" ] && [ "$(cat "$base/size")" = "$size" ] || fail "unexpected IMT shared-v2 geometry"
+    done
+    case " $(cat /proc/cmdline) " in
+        *" imt.slot=A "*) active=A; other=B; part=2; dest=3; ready=49184 ;;
+        *" imt.slot=B "*) active=B; other=A; part=3; dest=2; ready=49176 ;;
+        *) fail "missing slot" ;;
+    esac
+    devno=$(cat /sys/class/block/mmcblk0p$part/dev)
+    awk -v dev="$devno" '$5=="/" && $3==dev {ok=1} END{exit !ok}' /proc/self/mountinfo || fail "wrong root device"
+    mode=$(sed -n 's/.* imt.mode=\([^ ]*\).*/\1/p' /proc/cmdline)
+    target=${disk}p$dest
+    stable=unknown
+    for sector in 49160 49152; do
+        case "$(read_tag "$sector")" in AAAA) stable=A;; BBBB) stable=B;; esac
+    done
+    available=false
+    if [ "$(read_tag "$ready")" = GOOD ]; then available=true; fi
+}
+health() {
+    [ "$(ubus call network.interface.lan status | jsonfilter -e '@.up')" = true ] || return 1
+    grep -q ' / ext4 rw,' /proc/mounts || return 1
+    netstat -lnt | grep -q ':22 .*LISTEN' || return 1
+    code=$(curl -sS --max-time 4 -w '%{http_code}' -o /dev/null http://127.0.0.1/cgi-bin/luci/) || return 1
+    case "$code" in 200|30[12378]|401|403) ;; *) return 1 ;; esac
+    curl -fsS --max-time 3 http://127.0.0.1/luci-static/resources/luci.js -o /dev/null || return 1
+    timeout 4 nslookup localhost 127.0.0.1 >/dev/null 2>&1 || return 1
+    if [ "$(uci -q get nikki.config.enabled)" = 1 ]; then
+        pidof mihomo >/dev/null && nft list table inet nikki | grep -q 'chain ' || return 1
+    fi
+}
+install_update() {
+    [ "$active" = "$stable" ] || fail "confirm or roll back first"
+    [ "$(read_tag 49168)" = NONE ] || fail "trial already queued"
+    [ "$(cat /data/.imt-layout)" = shared-v2 ] || fail "Shared data required"
+    for app in mihomo cloudflared yq nexusd mantle openclash jq; do
+        /sbin/appctl verify "$app" >/dev/null || fail "Verify $app before upgrading"
+    done
+    bundle=$(readlink -f "$1")
+    cd "$bundle"
+    usign -V -p /etc/imt-ab.pub -m manifest -x manifest.sig
+    line=$(grep "^imt-r2s-shared-v2 $other " manifest)
+    set -- $line
+    [ "$#" = 5 ] && [ "$3" = 4294967296 ] || fail "bad manifest"
+    image=root-$other.ext4.gz
+    echo "$4  $image" | sha256sum -c -
+    dstdev=$(cat /sys/class/block/mmcblk0p$dest/dev)
+    if awk -v dev="$dstdev" '$3==dev {found=1} END{exit !found}' /proc/self/mountinfo; then
+        fail "standby mounted"
+    fi
+    [ -b "$target" ] || fail "missing partition"
+    write_tag "$ready" VOID
+    gzip -dc "$image" | dd of="$target" bs=1M conv=fsync
+    echo "$5  $target" | sha256sum -c -
+    mountdir=$(mktemp -d /tmp/imt-slot.XXXXXX)
+    trap 'umount "$mountdir" 2>/dev/null || true; rmdir "$mountdir" 2>/dev/null || true' EXIT
+    mount -t ext4 -o noatime "$target" "$mountdir"
+    [ -s "$mountdir/boot/kernel.img" ] && cmp /etc/imt-ab.pub "$mountdir/etc/imt-ab.pub" || fail "wrong signing key"
+    for item in /etc/config/* /etc/dropbear /etc/crontabs /etc/hosts; do
+        [ -e "$item" ] || continue
+        [ "$item" != /etc/config/fstab ] || continue
+        mkdir -p "$mountdir$(dirname "$item")"
+        cp -a "$item" "$mountdir$(dirname "$item")/"
+    done
+    # Preserve the login hash without removing new system users.
+    awk -F: 'NR==FNR {if ($1=="root") root=$0;next} $1=="root" {$0=root} 1' /etc/shadow "$mountdir/etc/shadow" > "$mountdir/etc/shadow.new"
+    chmod 600 "$mountdir/etc/shadow.new"
+    mv "$mountdir/etc/shadow.new" "$mountdir/etc/shadow"
+    sync
+    umount "$mountdir"
+    rmdir "$mountdir"
+    trap - EXIT
+    write_tag "$ready" GOOD
+    write_tag 49168 "${other}333"
+    echo "Trial $other queued. Reboot to start."
+}
+load_state
+case "${1:-status}" in
+    status)
+        printf '{"layout":"shared-v2","active":"%s","confirmed":"%s","mode":"%s","standby":"%s","ready":%s,"queued":"%.4s"}\n' "$active" "$stable" "$mode" "$other" "$available" "$(read_tag 49168)"
+        exit 0 ;;
+    health) health; exit $? ;;
+esac
+exec 9>/var/lock/imt-ab.lock
+flock -n 9 || fail "A/B busy"
+load_state
+case "$1" in
+    install) install_update "${2:?bundle directory required}" ;;
+    rollback)
+        [ "$available" = true ] || fail "standby incomplete"
+        confirm_slot "$other"
+        sync
+        reboot ;;
+    accept)
+        [ "$mode" != normal ] || fail "no trial"
+        [ "$stable" != "$active" ] || exit 0
+        health || fail "unhealthy"
+        confirm_slot "$active" ;;
+    *) fail "abctl status | health | install DIR | rollback" ;;
+esac

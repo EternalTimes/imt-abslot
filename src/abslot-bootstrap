@@ -1,0 +1,12 @@
+#!/bin/sh
+(
+    dir=/usr/share/abslot-bootstrap
+    if apk info -e luci-app-abslot >/dev/null 2>&1; then
+        /usr/libexec/abslot-hooks install || exit 1
+    else
+        apk --no-network --repositories-file /dev/null --keys-dir "$dir/keys" add "$dir/install.apk" || exit 1
+    fi
+    test -x /usr/libexec/rpcd/abslot && grep -q '# abslot-coordinator' /sbin/abctl &&
+    grep -q '# abslot-coordinator' /sbin/appctl &&
+    grep -q '# abslot-coordinator' /usr/libexec/package-manager-call
+) || { logger -t abslot 'Integration incomplete, retry on next boot'; return 1; }

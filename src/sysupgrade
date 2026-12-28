@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$1" in
+    -b|--create-backup|-l|--list-backup|-h|--help) exec /usr/libexec/imt-stock-sysupgrade "$@" ;;
+    *) echo "IMT A/B: use abctl install DIR with a signed slot bundle." >&2; exit 1 ;;
+esac

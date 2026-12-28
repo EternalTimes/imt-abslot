@@ -1,0 +1,11 @@
+#!/bin/sh
+# Keep recovery possible when the package is absent or a different layout is running.
+[ -x /usr/libexec/abslot-check ] && [ -x /sbin/abctl ] || exit 0
+case "$1" in
+    pre-commit)
+        /usr/libexec/abslot-check idle || { echo "A/B trial pending, APK changes paused" >&2; exit 1; } ;;
+    post-commit)
+        issues=$(/usr/libexec/abslot-check paths)
+        [ -z "$issues" ] || logger -t abslot "Check paths after APK commit: $issues" ;;
+esac
+exit 0
