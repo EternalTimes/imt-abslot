@@ -25,8 +25,9 @@ if (!(Get-Content -Raw -LiteralPath (Join-Path $package 'manifest')).StartsWith(
     throw 'Shared application does not match the router profile.'
 }
 $disk = if ($state.disk) { $state.disk } else { 'mmcblk0' }
-if ($disk -cnotmatch '^mmcblk[01]$') { throw 'Unsupported MMC device' }
-$remote = ssh.exe $Router ("grep -qs '^/dev/{0}p4 /data ext4 rw,' /proc/mounts && mktemp -d /data/imt-app.XXXXXX" -f $disk)
+if ($disk -cnotmatch '^(mmcblk[0-9]+|[sv]d[a-z]|nvme[0-9]+n[0-9]+)$') { throw 'Unsupported system device' }
+$partition = if ($disk -match '[0-9]$') { "$($disk)p" } else { $disk }
+$remote = ssh.exe $Router ("grep -qs '^/dev/{0}4 /data ext4 rw,' /proc/mounts && mktemp -d /data/imt-app.XXXXXX" -f $partition)
 if ($LASTEXITCODE -ne 0 -or $remote -cnotmatch '^/data/imt-app\.[A-Za-z0-9]{6}$') { throw 'Cannot stage on /data.' }
 try {
     foreach ($file in $files) {

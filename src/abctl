@@ -5,11 +5,19 @@ umask 077
 disk=/dev/$IMT_DISK
 fail() { echo "$*" >&2; exit 1; }
 read_tag() {
+    if [ "$IMT_BOARD" = generic ]; then
+        dd if="$disk" bs=512 skip="$1" count=2 2>/dev/null | sed -n 's/^tag=\([A-Z0-9]\{4\}\)$/\1/p'
+        return
+    fi
     dd if="$disk" bs=512 skip="$1" count=1 2>/dev/null | head -c 4
 }
 write_tag() {
     # Full sector, never a partial read-modify-write across two records.
-    printf '%-512s' "$2" | dd of="$disk" bs=512 seek="$1" conv=notrunc,fsync 2>/dev/null
+    if [ "$IMT_BOARD" = generic ]; then
+        { printf '# GRUB Environment Block\ntag=%s\n' "$2"; printf '%990s' '' | tr ' ' '#'; }
+    else
+        printf '%-512s' "$2"
+    fi | dd of="$disk" bs=512 seek="$1" conv=notrunc,fsync 2>/dev/null
     [ "$(read_tag "$1")" = "$2" ] || fail "state write failed"
 }
 confirm_slot() {
@@ -18,7 +26,7 @@ confirm_slot() {
     write_tag 49168 NONE
 }
 load_state() {
-    [ "$(cat /tmp/sysinfo/board_name)" = "$IMT_BOARD" ] || fail "wrong board"
+    [ "$IMT_BOARD" = generic ] || [ "$(cat /tmp/sysinfo/board_name)" = "$IMT_BOARD" ] || fail "wrong board"
     [ "$(cat /sys/class/block/$IMT_DISK/queue/logical_block_size)" = 512 ] || fail "wrong sector size"
     for part in 1 2 3 4; do
         case "$part" in
@@ -27,18 +35,23 @@ load_state() {
             3) start=8519680; size=8388608 ;;
             4) start=16908288; size=43909120 ;;
         esac
-        base=/sys/class/block/${IMT_DISK}p$part
+        base=/sys/class/block/${IMT_DISK}${IMT_SEP-p}$part
         [ "$(cat "$base/start")" = "$start" ] && [ "$(cat "$base/size")" = "$size" ] || fail "unexpected IMT shared-v2 geometry"
     done
+    if [ "$IMT_BOARD" = generic ]; then
+        for marker in 49176 49184; do
+            case "$(read_tag "$marker")" in GOOD|VOID) ;; *) fail "invalid GPT slot markers" ;; esac
+        done
+    fi
     case " $(cat /proc/cmdline) " in
         *" imt.slot=A "*) active=A; other=B; part=2; dest=3; ready=49184 ;;
         *" imt.slot=B "*) active=B; other=A; part=3; dest=2; ready=49176 ;;
         *) fail "missing slot" ;;
     esac
-    devno=$(cat /sys/class/block/${IMT_DISK}p$part/dev)
+    devno=$(cat /sys/class/block/${IMT_DISK}${IMT_SEP-p}$part/dev)
     awk -v dev="$devno" '$5=="/" && $3==dev {ok=1} END{exit !ok}' /proc/self/mountinfo || fail "wrong root device"
     mode=$(sed -n 's/.* imt.mode=\([^ ]*\).*/\1/p' /proc/cmdline)
-    target=${disk}p$dest
+    target=${disk}${IMT_SEP-p}$dest
     stable=unknown
     for sector in 49160 49152; do
         case "$(read_tag "$sector")" in AAAA) stable=A;; BBBB) stable=B;; esac
@@ -47,7 +60,7 @@ load_state() {
     if [ "$(read_tag "$ready")" = GOOD ]; then available=true; fi
 }
 health() {
-    grep -q "^${disk}p4 /data ext4 rw," /proc/mounts && [ "$(cat /data/.imt-layout)" = shared-v2 ] || return 1
+    grep -q "^${disk}${IMT_SEP-p}4 /data ext4 rw," /proc/mounts && [ "$(cat /data/.imt-layout)" = shared-v2 ] || return 1
     [ "$(ubus call network.interface.lan status | jsonfilter -e '@.up')" = true ] || return 1
     grep -q ' / ext4 rw,' /proc/mounts || return 1
     netstat -lnt | grep -q ':22 .*LISTEN' || return 1
@@ -74,7 +87,7 @@ install_update() {
     [ "$#" = 5 ] && [ "$3" = 4294967296 ] || fail "bad manifest"
     image=root-$other.ext4.gz
     echo "$4  $image" | sha256sum -c -
-    dstdev=$(cat /sys/class/block/${IMT_DISK}p$dest/dev)
+    dstdev=$(cat /sys/class/block/${IMT_DISK}${IMT_SEP-p}$dest/dev)
     if awk -v dev="$dstdev" '$3==dev {found=1} END{exit !found}' /proc/self/mountinfo; then
         fail "standby mounted"
     fi

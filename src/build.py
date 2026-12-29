@@ -12,7 +12,8 @@ import struct
 import subprocess
 import tempfile
 import shared
-from boards import BOARD, SYSTEM, FACTORY
+import x86
+from boards import EFI, BOARD, SYSTEM, FACTORY
 
 SRC = Path(__file__).resolve().parent
 MIB = 1024**2
@@ -66,8 +67,9 @@ def compress(src, dst):
 
 def prepare_root(public):
     extract('root','/sbin/sysupgrade','stock')
-    extract('boot','/kernel.img','kernel')
-    if Path('kernel').read_bytes()[:4] != bytes.fromhex('d00dfeed'):
+    if not EFI:
+        extract('boot','/kernel.img','kernel')
+    if not EFI and Path('kernel').read_bytes()[:4] != bytes.fromhex('d00dfeed'):
         raise ValueError('FIT kernel required')
     listing = subprocess.check_output(['debugfs','-R','ls -p /etc/uci-defaults','root'],text=True)
     config_listing = subprocess.check_output(['debugfs','-R','ls -p /etc/config','root'],text=True)
@@ -76,6 +78,8 @@ def prepare_root(public):
             'write stock /usr/libexec/imt-stock-sysupgrade',
             'sif /usr/libexec/imt-stock-sysupgrade mode 0100755',
             'write public /etc/imt-ab.pub']
+    if EFI:
+        cmds.append('rm /lib/preinit/79_move_config')
     libexec = subprocess.check_output(['debugfs','-R','ls -p /usr/libexec','root'],text=True)
     if '/rpcd/' not in libexec:
         cmds.append('mkdir /usr/libexec/rpcd')
@@ -118,26 +122,32 @@ def slot(letter, out):
     return f'{SYSTEM} {letter} {4096*MIB} {digest(gz)} {digest(raw)}'
 
 def factory(tools, out):
-    run('python3',SRC/'boot.py')
-    run(tools/'mkimage','-A','arm','-O','linux','-T','script','-C','none','-d','boot.cmd','boot.scr')
-    edit('boot',['rm /boot.scr','rm /kernel.img','write boot.scr /boot.scr'])
-    check('boot')
+    if EFI:
+        prefix,tail = x86.prepare(PARTS)
+    else:
+        run('python3',SRC/'boot.py')
+        run(tools/'mkimage','-A','arm','-O','linux','-T','script','-C','none','-d','boot.cmd','boot.scr')
+        edit('boot',['rm /boot.scr','rm /kernel.img','write boot.scr /boot.scr'])
+        check('boot')
     run('truncate','-s',str(PARTS[3][1]*512),'data')
     shared.populate()
     check('data')
-    with open('base','rb') as f:
-        prefix = bytearray(f.read(32*MIB))
-    if prefix[510:512] != b'\x55\xaa':
-        raise ValueError('bad MBR')
-    prefix[440:444] = os.urandom(4)
-    for index,(start,size) in enumerate(PARTS):
-        struct.pack_into('<B3sB3sII',prefix,446+index*16,128 if index==0 else 0,
-                         b'\xfe\xff\xff',0x83,b'\xfe\xff\xff',start,size)
-    for sector,tag in zip(range(49152,49185,8),[b'AAAA',b'AAAA',b'NONE',b'GOOD',b'GOOD']):
-        offset=sector*512
-        if any(prefix[offset:offset+512]):
-            raise ValueError('reserved sector occupied')
-        prefix[offset:offset+512] = tag*128
+    if EFI:
+        assert len(prefix)==32*MIB
+    else:
+        with open('base','rb') as f:
+            prefix = bytearray(f.read(32*MIB))
+        if prefix[510:512] != b'\x55\xaa':
+            raise ValueError('bad MBR')
+        prefix[440:444] = os.urandom(4)
+        for index,(start,size) in enumerate(PARTS):
+            struct.pack_into('<B3sB3sII',prefix,446+index*16,128 if index==0 else 0,
+                             b'\xfe\xff\xff',0x83,b'\xfe\xff\xff',start,size)
+        for sector,tag in zip(range(49152,49185,8),[b'AAAA',b'AAAA',b'NONE',b'GOOD',b'GOOD']):
+            offset=sector*512
+            if any(prefix[offset:offset+512]):
+                raise ValueError('reserved sector occupied')
+            prefix[offset:offset+512] = tag*128
     with gzip.open(out/FACTORY,'wb',compresslevel=1) as g:
         g.write(prefix)
         for (start,size),name in zip(PARTS,('boot','root-A','root-B','data')):
@@ -146,19 +156,26 @@ def factory(tools, out):
             with open(name,'rb') as f:
                 shutil.copyfileobj(f,g,4*MIB)
         assert g.tell()==29*1024*MIB
+        if EFI: g.write(tail)
 
 def build(args):
     tools=args.ib/'staging_dir/host/bin'
-    run(tools/'fwtool','-i','meta',args.image)
-    meta=json.loads(Path('meta').read_text())
-    BOARD.validate(meta)
+    if EFI:
+        meta={'version':{}}
+    else:
+        run(tools/'fwtool','-i','meta',args.image)
+        meta=json.loads(Path('meta').read_text())
+        BOARD.validate(meta)
     with gzip.open(args.image,'rb') as src, open('base','wb') as prefix:
-        mbr=src.read(512)
-        assert [struct.unpack_from('<II',mbr,i)[0] for i in (454,470)]==[65536,131072]
-        prefix.write(mbr)
-        prefix.write(src.read(32*MIB-512))
-        Path('boot').write_bytes(src.read(16*MIB))
-        src.seek(64*MIB)
+        if EFI:
+            x86.unpack(src)
+        else:
+            mbr=src.read(512)
+            assert [struct.unpack_from('<II',mbr,i)[0] for i in (454,470)]==[65536,131072]
+            prefix.write(mbr)
+            prefix.write(src.read(32*MIB-512))
+            Path('boot').write_bytes(src.read(16*MIB))
+            src.seek(64*MIB)
         # fwtool appends metadata after the gzip stream.
         header=src.read(4096)
         assert header[1080:1082]==b'\x53\xef'
@@ -170,6 +187,8 @@ def build(args):
                 chunk=src.read(min(MIB,length-root.tell()))
                 if not chunk: raise EOFError()
                 root.write(chunk)
+    if EFI:
+        meta['version']['revision'] = x86.revision()
     prepare_root(args.keys/'public')
     out=args.out
     out.mkdir(mode=0o700)

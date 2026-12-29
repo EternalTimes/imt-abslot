@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 project=$(cd "$(dirname "$0")" && pwd)
-out=$(realpath -m "${1:?usage: bash rebuild.sh OUTPUT [--profile r2s|r2s-lite|r4s] [--factory] [--image PATH]}")
+out=$(realpath -m "${1:?usage: bash rebuild.sh OUTPUT [--profile r2s|r2s-lite|r4s|x86-64] [--factory] [--image PATH]}")
 shift
 export IMT_PROFILE=${IMT_PROFILE:-r2s}
 factory=()
@@ -29,6 +29,7 @@ tar --zstd -xf "$project/input/imagebuilder.tar.zst" -C tools --strip-components
 cp -r "$project/src" .
 python3 src/boards.py render
 dist="$project/luci-app-abslot/dist"
+if [ "$IMT_PROFILE" = x86-64 ]; then dist="$dist/x86_64"; fi
 (cd "$dist" && sha256sum -c SHA256SUMS)
 mkdir signing
 cp "$dist/abslot.pem" signing/

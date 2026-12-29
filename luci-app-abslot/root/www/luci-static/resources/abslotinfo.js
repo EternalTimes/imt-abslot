@@ -58,7 +58,7 @@ return baseclass.extend({
         } else if (page === 'system/mounts') {
             tab = 'storage';
             label = '查看分区用途';
-            text = (s.disk || 'mmcblk0') + 'p1 用于引导，p2 和 p3 分别是系统 A 和 B，p4 挂载到 /data。修改共享挂载点会影响两个系统。';
+            text = (s.disk || 'mmcblk0') + ' 的第 1 分区用于引导，第 2 和第 3 分区分别是系统 A 和 B，第 4 分区挂载到 /data。修改共享挂载点会影响两个系统。';
         } else if (page === 'system/flash') {
             tab = 'upgrade';
             label = '升级与回滚';

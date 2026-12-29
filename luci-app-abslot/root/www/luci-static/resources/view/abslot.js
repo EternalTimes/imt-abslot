@@ -48,7 +48,7 @@ function storage(s, list) {
         let note = '引导脚本';
         if (slot) note = slot === s.active ? '运行中' : s.ready ? '备用槽就绪' : '写入未完成';
         if (i === 3) note = s.shared ? '跨槽共享' : '挂载或布局异常';
-        return [role, (s.disk || 'mmcblk0') + 'p' + (i + 1), size(s.partitions[i] * 512), path || '—',
+        return [role, (s.disk || 'mmcblk0') + (/[0-9]$/.test(s.disk || 'mmcblk0') ? 'p' : '') + (i + 1), size(s.partitions[i] * 512), path || '—',
             m ? size(m.avail) : '—', note];
     });
     const tmp = list.find(m => m.mount === '/tmp');

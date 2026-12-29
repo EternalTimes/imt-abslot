@@ -3,7 +3,7 @@ START=09
 boot() {
     . /etc/imt-profile || return 1
     /sbin/abctl status >/dev/null || return 1
-    local device="/dev/${IMT_DISK}p4"
+    local device="/dev/${IMT_DISK}${IMT_SEP-p}4"
     if ! grep -qs ' /data ' /proc/mounts; then
         mount -t ext4 -o rw,noatime,nodev,nosuid "$device" /data || return 1
     fi

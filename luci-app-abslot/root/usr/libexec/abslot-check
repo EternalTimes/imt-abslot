@@ -11,7 +11,7 @@ case "$1" in
         [ "$layout" = shared-v2 ] && [ "$active" = "$confirmed" ] && [ "$queued" = NONE ]
         ;;
     paths)
-        if ! grep -q "^/dev/${IMT_DISK}p4 /data ext4 rw," /proc/mounts ||
+        if ! grep -q "^/dev/${IMT_DISK}${IMT_SEP-p}4 /data ext4 rw," /proc/mounts ||
            [ "$(cat /data/.imt-layout 2>/dev/null)" != shared-v2 ]; then
             echo /data
             exit 0

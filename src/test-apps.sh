@@ -10,9 +10,11 @@ trap 'rm -rf -- "$sandbox"' EXIT
 cd "$sandbox"
 mkdir -p data/apps
 echo shared-v2 > data/.imt-layout
-. "$src/imt-profile"
-echo "/dev/${IMT_DISK}p4 $sandbox/data ext4 rw,noatime 0 0" > mounts
-sed -e "s|/etc/imt-profile|$src/imt-profile|" -e "s|/data|$sandbox/data|g" -e "s|/proc/mounts|$sandbox/mounts|" \
+sed '/^# Sourced only/,$d;s/^IMT_DISK=auto$/IMT_DISK=vda/' "$src/imt-profile" > profile
+. ./profile
+[ "$IMT_DISK" != vda ] || { IMT_SEP=''; echo IMT_SEP= >>profile; }
+echo "/dev/${IMT_DISK}${IMT_SEP-p}4 $sandbox/data ext4 rw,noatime 0 0" > mounts
+sed -e "s|/etc/imt-profile|$sandbox/profile|" -e "s|/data|$sandbox/data|g" -e "s|/proc/mounts|$sandbox/mounts|" \
     -e "s|/var/lock/imt-ab.lock|$sandbox/lock|" -e "s|/etc/imt-ab.pub|$public|" "$src/appctl" > ctl
 for package in "$out"/apps/*; do
     name=${package##*/}
@@ -46,8 +48,8 @@ if sh ctl upgrade htop bad >/dev/null 2>&1; then exit 1; fi
 cp "$out/apps/htop/payload.tgz" bad/
 printf invalid > bad/manifest.sig
 if sh ctl upgrade htop bad >/dev/null 2>&1; then exit 1; fi
-sed "s/^IMT_APP=.*/IMT_APP=other-board/" "$src/imt-profile" > other-profile
-sed "s|$src/imt-profile|$sandbox/other-profile|" ctl > other-ctl
+sed "s/^IMT_APP=.*/IMT_APP=other-board/" profile > other-profile
+sed "s|$sandbox/profile|$sandbox/other-profile|" ctl > other-ctl
 if sh other-ctl upgrade htop "$out/apps/htop" >/dev/null 2>&1; then exit 1; fi
 if sh ctl upgrade htop "$out/apps/jq" >/dev/null 2>&1; then exit 1; fi
 if sh ctl remove jq >/dev/null 2>&1; then exit 1; fi

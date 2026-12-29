@@ -1,6 +1,6 @@
 # Rockchip 设备移植
 
-当前支持范围为使用 MBR、512 字节逻辑扇区、MMC、U-Boot、FIT 内核和 ext4 根分区的指定 NanoPi 设备。Linux 的 mmcblk 编号取自对应内核设备树。U-Boot 继续使用启动介质的 devnum，二者编号不必一致。
+x86-64 设备见 [UEFI 移植说明](x86.md)。本页支持范围为使用 MBR、512 字节逻辑扇区、MMC、U-Boot、FIT 内核和 ext4 根分区的指定 NanoPi 设备。Linux 的 mmcblk 编号取自对应内核设备树。U-Boot 继续使用启动介质的 devnum，二者编号不必一致。
 
 ## NanoPi R4S 标准版
 

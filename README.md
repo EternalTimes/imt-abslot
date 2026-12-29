@@ -1,23 +1,24 @@
-# IMT A/B · Rockchip 软路由
+# IMT A/B · Rockchip 与 x86-64 软路由
 
-为 ImmortalWrt 的 Rockchip ARM64 ext4 镜像增加双系统、失败回退、共享应用分区与 LuCI 协调层。参考版本为 r43295，布局标识为 `shared-v2`。本项目依赖特定的 U-Boot、分区几何和软件路径。
+为 ImmortalWrt 的 Rockchip ARM64 和 x86-64 UEFI ext4 镜像增加双系统、失败回退、共享应用分区与 LuCI 协调层。参考版本为 r43295，布局标识为 `shared-v2`。本项目依赖对应的 U-Boot 或 GRUB、分区几何和软件路径。
 
 | 构建配置 | 适用设备 | 共享应用 | 验证范围 |
 | --- | --- | --- | --- |
 | `r2s`（默认） | NanoPi R2S，mmcblk0 | 原有 10 个 | 保留旧签名清单格式，更新包离线回归 |
 | `r2s-lite` | NanoPi R2S，mmcblk0 | htop、jq | 启动逻辑与配置模拟 |
 | `r4s` | NanoPi R4S 标准版，mmcblk1 | htop、jq | r43295 整卡构建、分区读回与启动模拟，待真机验证 |
+| `x86-64` | UEFI / GPT | htop、jq | QEMU 下 VirtIO、SATA、NVMe 启动与自动回退 |
 
-R4S 不复用 R2S 的复位键 GPIO。R4SE、R4S Enterprise、其他 SoC 及 x86 尚未适配。详见[设备移植说明](docs/boards.md)。
+详见 [x86-64 构建与测试](docs/x86.md)。R4S 不复用 R2S 的复位键 GPIO。R4SE、R4S Enterprise、其他 SoC 及传统 BIOS 尚未适配。详见[设备移植说明](docs/boards.md)。
 
-> 首次部署需要写入整张备用卡。写卡会覆盖目标盘。请保留原卡，并独立备份配置和共享数据。请勿把本仓库的 APK 单独安装到原版 OpenWrt 或 ImmortalWrt。
+> 首次部署需要写入整张备用盘。写卡会覆盖目标盘。请保留原卡，并独立备份配置和共享数据。请勿把本仓库的 APK 单独安装到原版 OpenWrt 或 ImmortalWrt。
 
 | 分区 | 容量 | 用途 |
 | --- | ---: | --- |
-| mmcblkNp1 | 16 MiB | U-Boot 启动脚本 |
-| mmcblkNp2 | 4 GiB | A 槽内核、根文件系统、APK 数据库 |
-| mmcblkNp3 | 4 GiB | B 槽内核、根文件系统、APK 数据库 |
-| mmcblkNp4 | 20.94 GiB | 两槽共用的 /data，保存应用版本、部分配置和缓存 |
+| 分区 1 | 16 MiB | U-Boot 脚本或 EFI 引导程序 |
+| 分区 2 | 4 GiB | A 槽内核、根文件系统、APK 数据库 |
+| 分区 3 | 4 GiB | B 槽内核、根文件系统、APK 数据库 |
+| 分区 4 | 20.94 GiB | 两槽共用的 /data，保存应用版本、部分配置和缓存 |
 
 ## 从哪里开始
 

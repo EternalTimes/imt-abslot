@@ -4,7 +4,7 @@ umask 077
 die() { echo "$*" >&2; exit 1; }
 . /etc/imt-profile
 store=/data/apps
-grep -q "^/dev/${IMT_DISK}p4 /data ext4 rw," /proc/mounts || die 'Shared partition unavailable'
+grep -q "^/dev/${IMT_DISK}${IMT_SEP-p}4 /data ext4 rw," /proc/mounts || die 'Shared partition unavailable'
 [ "$(cat /data/.imt-layout)" = shared-v2 ] || die 'Incompatible shared partition'
 action=${1:-list}
 name=${2:-}

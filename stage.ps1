@@ -13,8 +13,9 @@ $expected = "$profileId $($state.standby) "
 $match = @(Get-Content -LiteralPath (Join-Path $Bundle 'manifest') | Where-Object { $_.StartsWith($expected) })
 if ($match.Count -ne 1) { throw 'Bundle profile does not match the router.' }
 $disk = if ($state.disk) { $state.disk } else { 'mmcblk0' }
-if ($disk -cnotmatch '^mmcblk[01]$') { throw 'Unsupported MMC device' }
-$remote = ssh.exe $Router ("grep -qs '^/dev/{0}p4 /data ext4 rw,' /proc/mounts && mktemp -d /data/imt-update.XXXXXX" -f $disk)
+if ($disk -cnotmatch '^(mmcblk[0-9]+|[sv]d[a-z]|nvme[0-9]+n[0-9]+)$') { throw 'Unsupported system device' }
+$partition = if ($disk -match '[0-9]$') { "$($disk)p" } else { $disk }
+$remote = ssh.exe $Router ("grep -qs '^/dev/{0}4 /data ext4 rw,' /proc/mounts && mktemp -d /data/imt-update.XXXXXX" -f $partition)
 if ($LASTEXITCODE -ne 0 -or $remote -notmatch '^/data/imt-update\.[A-Za-z0-9]{6}$') { throw 'Cannot stage on /data.' }
 $payload = "root-$($state.standby).ext4.gz"
 try {

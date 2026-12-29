@@ -1,4 +1,6 @@
-# luci-app-abslot 1.1.0-r1
+# luci-app-abslot 1.2.0-r1
+
+ARM64 软件包位于 dist，x86-64 软件包位于 dist/x86_64。构建后者使用 `ABSLOT_ARCH=x86_64 bash luci-app-abslot/build.sh`。
 
 适配 shared-v2 布局。读取 /etc/imt-profile 选择系统盘和已注册应用。旧 R2S 在没有该文件时沿用原有配置。精简版仅管理 htop 和 jq，只有 htop 可停用，不接管 Nikki。入口为「系统 → A/B 分区与应用」。首次安装后若还看到旧菜单，请重新登录 LuCI 并强制刷新。
 

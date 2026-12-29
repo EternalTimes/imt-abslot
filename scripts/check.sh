@@ -6,6 +6,7 @@ root=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 (cd luci-app-abslot/dist && sha256sum -c SHA256SUMS)
+(cd luci-app-abslot/dist/x86_64 && sha256sum -c SHA256SUMS)
 for file in *.sh scripts/*.sh src/*.sh luci-app-abslot/*.sh; do bash -n "$file"; done
 for file in src/* luci-app-abslot/root/usr/libexec/* luci-app-abslot/root/usr/libexec/rpcd/abslot luci-app-abslot/root/lib/apk/commit_hooks.d/*; do
     if [[ -f $file ]] && head -1 "$file" | grep -q '^#!/bin/sh'; then sh -n "$file"; fi

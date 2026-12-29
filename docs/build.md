@@ -1,5 +1,7 @@
 # 构建与部署
 
+x86-64 UEFI 设备请使用[独立构建流程](x86.md)。下文适用于 Rockchip ARM64。
+
 ## 精简版快速开始
 
 以下命令适用于 NanoPi R4S 标准版。先把已验证的 Rockchip ARM64 ImageBuilder 放在 input/imagebuilder.tar.zst。在 Linux 文件系统上构建，密钥仅供本地使用。

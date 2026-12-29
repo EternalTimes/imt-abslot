@@ -15,6 +15,8 @@
 *.key
 *.pem
 *.apk
+!/luci-app-abslot/dist/x86_64/abslot.pem
+!/luci-app-abslot/dist/x86_64/luci-app-abslot-*.apk
 !/luci-app-abslot/dist/abslot.pem
 !/luci-app-abslot/dist/luci-app-abslot-*.apk
 **/secret
