@@ -7,8 +7,9 @@ const status = rpc.declare({ object:'abslot', method:'status', reject:true });
 const mounts = rpc.declare({ object:'luci', method:'getMountPoints', expect:{ result:[] } });
 function destination(tab) { return L.url('admin','system','abslot') + '#' + tab; }
 
-function protectPackages(root) {
-    const shared = new Set(['mihomo-alpha','mihomo','yq','cloudflared','7z','btop','htop','jq']);
+function protectPackages(root, apps) {
+    const shared = new Set(apps.map(a => a.name));
+    if (shared.has('mihomo')) shared.add('mihomo-alpha');
     const mark = el => {
         if (!shared.has(el.dataset.package)) return;
         el.textContent = '管理共享应用';
@@ -44,6 +45,7 @@ return baseclass.extend({
         let tab = 'config', label = '查看配置保存位置';
         let text = 'Nikki 基本设置和混入文件保存在系统 ' + s.active +
             '。配置文件、订阅与运行缓存保存在 /data，切换系统后继续共用。';
+        if (page.startsWith('nikki/') && !s.apps.some(a => a.name === 'mihomo')) return box;
         if (page === 'package-manager') {
             tab = 'apps';
             label = '管理共享应用';
@@ -52,11 +54,11 @@ return baseclass.extend({
                 '）。本地上传的 APK 暂存在 /tmp。';
             const disk = box.querySelector('#disk-space-label');
             if (disk) disk.textContent = '系统 ' + s.active + ' 空间';
-            protectPackages(box);
+            protectPackages(box, s.apps);
         } else if (page === 'system/mounts') {
             tab = 'storage';
             label = '查看分区用途';
-            text = 'mmcblk0p1 用于引导，p2 和 p3 分别是系统 A 和 B，p4 挂载到 /data。修改共享挂载点会影响两个系统。';
+            text = (s.disk || 'mmcblk0') + 'p1 用于引导，p2 和 p3 分别是系统 A 和 B，p4 挂载到 /data。修改共享挂载点会影响两个系统。';
         } else if (page === 'system/flash') {
             tab = 'upgrade';
             label = '升级与回滚';

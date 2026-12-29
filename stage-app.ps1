@@ -18,7 +18,15 @@ $state = $info | ConvertFrom-Json
 if ($state.layout -ne 'shared-v2' -or $state.active -ne $state.confirmed -or $state.queued -ne 'NONE') {
     throw 'An idle Shared v2 system is required.'
 }
-$remote = ssh.exe $Router 'grep -qs "^/dev/mmcblk0p4 /data " /proc/mounts && mktemp -d /data/imt-app.XXXXXX'
+$kind = if (!$state.profile -or $state.profile -eq 'imt-r2s-shared-v2') { 'imt-app-v2' } else {
+    $state.profile.Replace('imt-', 'imt-app-').Replace('-shared-v2', '-v2')
+}
+if (!(Get-Content -Raw -LiteralPath (Join-Path $package 'manifest')).StartsWith("$kind $Name ")) {
+    throw 'Shared application does not match the router profile.'
+}
+$disk = if ($state.disk) { $state.disk } else { 'mmcblk0' }
+if ($disk -cnotmatch '^mmcblk[01]$') { throw 'Unsupported MMC device' }
+$remote = ssh.exe $Router ("grep -qs '^/dev/{0}p4 /data ext4 rw,' /proc/mounts && mktemp -d /data/imt-app.XXXXXX" -f $disk)
 if ($LASTEXITCODE -ne 0 -or $remote -cnotmatch '^/data/imt-app\.[A-Za-z0-9]{6}$') { throw 'Cannot stage on /data.' }
 try {
     foreach ($file in $files) {

@@ -10,6 +10,12 @@ case "$1" in
 esac
 /usr/libexec/abslot-check idle || { echo '请先完成 A/B 试启动。' >&2; exit 1; }
 protected='(7z|btop|htop|jq|cloudflared|mihomo|mihomo-alpha|yq|base-files|kernel|luci-app-package-manager|luci-app-openclash|luci-app-nikki|nikki|luci-app-abslot)'
+if [ -f /etc/imt-profile ]; then
+    . /etc/imt-profile
+    if [ "$IMT_FULL" = 0 ]; then
+        protected='(htop|jq|base-files|kernel|luci-app-package-manager|luci-app-abslot)'
+    fi
+fi
 for arg in "$@"; do
     if printf '%s\n' "$arg" | grep -Eq "^$protected([=<>~@]|$)"; then
         echo "该组件由系统镜像或共享应用管理，请前往 A/B 分区与应用。" >&2

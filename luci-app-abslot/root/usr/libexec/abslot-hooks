@@ -10,6 +10,10 @@ case "$1" in
     *) exit 1 ;;
 esac
 for page in package-manager system/flash system/mounts nikki/profile nikki/app nikki/editor; do
+    if [ "$1" = install ] && [ -f /etc/imt-profile ]; then
+        . /etc/imt-profile
+        case "$page:$IMT_FULL" in nikki/*:0) continue ;; esac
+    fi
     file=$views/$page.js
     [ -f "$file" ] || continue
     backup=$saved/$(echo "$page" | tr / _).js

@@ -10,8 +10,9 @@ trap 'rm -rf -- "$sandbox"' EXIT
 cd "$sandbox"
 mkdir -p data/apps
 echo shared-v2 > data/.imt-layout
-echo "/dev/mmcblk0p4 $sandbox/data ext4 rw,noatime 0 0" > mounts
-sed -e "s|/data|$sandbox/data|g" -e "s|/proc/mounts|$sandbox/mounts|" \
+. "$src/imt-profile"
+echo "/dev/${IMT_DISK}p4 $sandbox/data ext4 rw,noatime 0 0" > mounts
+sed -e "s|/etc/imt-profile|$src/imt-profile|" -e "s|/data|$sandbox/data|g" -e "s|/proc/mounts|$sandbox/mounts|" \
     -e "s|/var/lock/imt-ab.lock|$sandbox/lock|" -e "s|/etc/imt-ab.pub|$public|" "$src/appctl" > ctl
 for package in "$out"/apps/*; do
     name=${package##*/}
@@ -23,7 +24,7 @@ done
 (
     exec 8>lock
     flock -n 8
-    sh ctl verify mihomo >/dev/null
+    sh ctl verify jq >/dev/null
     if sh ctl remove htop >/dev/null 2>&1; then exit 1; fi
 )
 echo 'Concurrent read-only preflight and exclusive updates OK'
@@ -45,7 +46,10 @@ if sh ctl upgrade htop bad >/dev/null 2>&1; then exit 1; fi
 cp "$out/apps/htop/payload.tgz" bad/
 printf invalid > bad/manifest.sig
 if sh ctl upgrade htop bad >/dev/null 2>&1; then exit 1; fi
+sed "s/^IMT_APP=.*/IMT_APP=other-board/" "$src/imt-profile" > other-profile
+sed "s|$src/imt-profile|$sandbox/other-profile|" ctl > other-ctl
+if sh other-ctl upgrade htop "$out/apps/htop" >/dev/null 2>&1; then exit 1; fi
 if sh ctl upgrade htop "$out/apps/jq" >/dev/null 2>&1; then exit 1; fi
-if sh ctl remove mihomo >/dev/null 2>&1; then exit 1; fi
+if sh ctl remove jq >/dev/null 2>&1; then exit 1; fi
 test "$(readlink "$base/current")" = versions/older
 echo 'Switch, rollback, disable, restore and rejection tests OK'

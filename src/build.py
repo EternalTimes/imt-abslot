@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack a trusted, customized NanoPi R2S ext4 sysupgrade into IMT Shared v2."""
+"""Pack a trusted, customized Rockchip ext4 sysupgrade into IMT Shared v2."""
 import argparse
 import concurrent.futures
 import gzip
@@ -12,6 +12,7 @@ import struct
 import subprocess
 import tempfile
 import shared
+from boards import BOARD, SYSTEM, FACTORY
 
 SRC = Path(__file__).resolve().parent
 MIB = 1024**2
@@ -23,6 +24,7 @@ BOOTSTRAP = {
 }
 FILES = {
     **BOOTSTRAP,
+    'imt-profile':'/etc/imt-profile',
     'appctl':'/sbin/appctl', 'data-init':'/etc/init.d/imt-data',
     'zt-defaults':'/etc/uci-defaults/99-imt-zerotier',
     'abctl':'/sbin/abctl', 'init':'/etc/init.d/imt-ab', 'guard':'/usr/libexec/imt-guard',
@@ -30,6 +32,11 @@ FILES = {
     'acl.json':'/usr/share/rpcd/acl.d/imt-ab.json', 'view.js':'/www/luci-static/resources/view/imt-ab.js',
     'fstab':'/etc/config/fstab', 'sysupgrade':'/sbin/sysupgrade', 'reset':'/etc/rc.button/reset'
 }
+
+if not BOARD.reset:
+    del FILES['reset']
+if not BOARD.full:
+    del FILES['zt-defaults']
 
 def run(*cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
@@ -63,20 +70,26 @@ def prepare_root(public):
     if Path('kernel').read_bytes()[:4] != bytes.fromhex('d00dfeed'):
         raise ValueError('FIT kernel required')
     listing = subprocess.check_output(['debugfs','-R','ls -p /etc/uci-defaults','root'],text=True)
+    config_listing = subprocess.check_output(['debugfs','-R','ls -p /etc/config','root'],text=True)
     cmds = ['mkdir /usr/share/abslot-bootstrap','mkdir /usr/share/abslot-bootstrap/keys',
             'mkdir /boot','mkdir /data','write kernel /boot/kernel.img',
             'write stock /usr/libexec/imt-stock-sysupgrade',
             'sif /usr/libexec/imt-stock-sysupgrade mode 0100755',
             'write public /etc/imt-ab.pub']
+    libexec = subprocess.check_output(['debugfs','-R','ls -p /usr/libexec','root'],text=True)
+    if '/rpcd/' not in libexec:
+        cmds.append('mkdir /usr/libexec/rpcd')
+    if '/package-manager-call/' not in libexec:
+        raise ValueError('install luci-app-package-manager in base image first')
     for name in ('98-imt-resize','11-anonmount'):
         if '/'+name+'/' in listing:
             cmds.append('rm /etc/uci-defaults/'+name)
     shutil.copy(public,'public')
     for source,dest in FILES.items():
         shutil.copy(SRC/source,source)
-        if source in ('sysupgrade','fstab','reset'):
+        if source in ('sysupgrade','reset') or (source=='fstab' and '/fstab/' in config_listing):
             cmds.append('rm '+dest)
-        mode = '0100644' if source.endswith(('.js','.json','.apk','.pem')) or source=='fstab' else '0100755'
+        mode = '0100644' if source.endswith(('.js','.json','.apk','.pem')) or source in ('fstab','imt-profile') else '0100755'
         cmds.extend([f'write {source} {dest}',f'sif {dest} mode {mode}'])
     cmds.append('symlink /etc/rc.d/S96imt-ab ../init.d/imt-ab')
     edit('root',cmds)
@@ -102,7 +115,7 @@ def slot(letter, out):
     assert Path(raw).stat().st_size == 4096*MIB
     gz = out/(raw+'.ext4.gz')
     compress(raw,gz)
-    return f'imt-r2s-shared-v2 {letter} {4096*MIB} {digest(gz)} {digest(raw)}'
+    return f'{SYSTEM} {letter} {4096*MIB} {digest(gz)} {digest(raw)}'
 
 def factory(tools, out):
     run('python3',SRC/'boot.py')
@@ -125,7 +138,7 @@ def factory(tools, out):
         if any(prefix[offset:offset+512]):
             raise ValueError('reserved sector occupied')
         prefix[offset:offset+512] = tag*128
-    with gzip.open(out/'imt-r2s-factory.img.gz','wb',compresslevel=1) as g:
+    with gzip.open(out/FACTORY,'wb',compresslevel=1) as g:
         g.write(prefix)
         for (start,size),name in zip(PARTS,('boot','root-A','root-B','data')):
             assert g.tell()<=start*512 and Path(name).stat().st_size==size*512
@@ -138,8 +151,7 @@ def build(args):
     tools=args.ib/'staging_dir/host/bin'
     run(tools/'fwtool','-i','meta',args.image)
     meta=json.loads(Path('meta').read_text())
-    if 'friendlyarm,nanopi-r2s' not in meta['supported_devices'] or meta['version']['target']!='rockchip/armv8':
-        raise ValueError('wrong board')
+    BOARD.validate(meta)
     with gzip.open(args.image,'rb') as src, open('base','wb') as prefix:
         mbr=src.read(512)
         assert [struct.unpack_from('<II',mbr,i)[0] for i in (454,470)]==[65536,131072]

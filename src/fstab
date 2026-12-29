@@ -6,7 +6,7 @@ config global
     option check_fs '0'
 
 config mount
-    option device '/dev/mmcblk0p4'
+    option device '/dev/@DISK@p4'
     option target '/data'
     option fstype 'ext4'
     option options 'noatime,nodev,nosuid'

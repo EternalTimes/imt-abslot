@@ -49,7 +49,7 @@ boot B trial
 boot B trial
 boot A normal
 pressed=yes
-boot B button
+if grep -q "gpio input" boot.cmd; then boot B button; else boot A normal; fi
 pressed=no
 bad=1:2
 boot B fallback

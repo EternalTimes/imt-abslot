@@ -31,4 +31,4 @@ def check_data(image,out):
     for path in CONFIG.values():
         assert 'Type: directory' in inode(image,'/'+path),path
     assert 'Type: regular' in inode(image,'/.imt-layout')
-    print('Shared partition: all 10 application versions and private libraries verified',flush=True)
+    print('Shared partition: all configured application versions and private libraries verified',flush=True)

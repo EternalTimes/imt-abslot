@@ -1,7 +1,13 @@
 #!/bin/sh /etc/rc.common
 START=09
 boot() {
-    grep -qs '^/dev/mmcblk0p4 /data ' /proc/mounts || mount -t ext4 -o rw,noatime,nodev,nosuid /dev/mmcblk0p4 /data || return 1
+    . /etc/imt-profile || return 1
+    /sbin/abctl status >/dev/null || return 1
+    local device="/dev/${IMT_DISK}p4"
+    if ! grep -qs ' /data ' /proc/mounts; then
+        mount -t ext4 -o rw,noatime,nodev,nosuid "$device" /data || return 1
+    fi
+    grep -qs "^$device /data ext4 rw," /proc/mounts || return 1
     test "$(cat /data/.imt-layout)" = shared-v2 || return 1
     mkdir -p /data/config/zerotier
 }

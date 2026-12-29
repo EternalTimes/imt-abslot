@@ -19,6 +19,4 @@ for folder in ['src', 'luci-app-abslot/root']:
         compile(path.read_bytes(),str(path),'exec')
 PY
 bash luci-app-abslot/test.sh
-cd "$tmp"
-python3 "$root/src/boot.py"
-bash "$root/src/test-boot.sh"
+bash scripts/test-profiles.sh

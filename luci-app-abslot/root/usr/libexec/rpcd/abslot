@@ -1,10 +1,14 @@
 #!/bin/sh
+IMT_DISK=mmcblk0
+[ ! -f /etc/imt-profile ] || . /etc/imt-profile
 . /usr/share/libubox/jshn.sh
 
 apps="mihomo cloudflared yq nexusd mantle openclash 7z btop htop jq"
 
+[ -z "$IMT_APPS" ] || apps=$IMT_APPS
+
 shared_ready() {
-    grep -q '^/dev/mmcblk0p4 /data ext4 rw,' /proc/mounts &&
+    grep -q "^/dev/${IMT_DISK}p4 /data ext4 rw," /proc/mounts &&
         [ "$(cat /data/.imt-layout 2>/dev/null)" = shared-v2 ]
 }
 
@@ -15,7 +19,7 @@ status() {
     [ "$layout" = shared-v2 ] || return 1
     json_add_array partitions
     for n in 1 2 3 4; do
-        sectors=$(cat "/sys/class/block/mmcblk0p$n/size") || return 1
+        sectors=$(cat "/sys/class/block/${IMT_DISK}p$n/size") || return 1
         json_add_int "" "$sectors"
     done
     json_close_array
@@ -45,6 +49,7 @@ status() {
     for path in /etc/config/network /etc/config/firewall /etc/config/nikki /etc/nikki/mixin.yaml \
         /etc/nikki/profiles /etc/nikki/subscriptions /etc/nikki/run /etc/openclash /etc/g94nexus \
         /etc/cloudflared /etc/dropbear /lib/apk/db /etc/apk /var/cache/apk /tmp/upload.apk; do
+        [ -e "$path" ] || [ -L "$path" ] || [ "$path" = /tmp/upload.apk ] || continue
         json_add_object ""
         json_add_string path "$path"
         dest=$(readlink -f "$path" 2>/dev/null || readlink "$path")
@@ -62,6 +67,7 @@ operation() {
         mihomo|cloudflared|yq|nexusd|mantle|openclash|7z|btop|htop|jq) ;;
         *) return 1 ;;
     esac
+    case " $apps " in *" $name "*) ;; *) return 1 ;; esac
     shared_ready || return 1
     action=$1
     if [ "$action" != verify ]; then

@@ -3,25 +3,31 @@
 set -euo pipefail
 umask 077
 project=$(cd "$(dirname "$0")" && pwd)
-out=$(realpath -m "${1:?usage: bash rebuild.sh OUTPUT [--factory] [--image PATH]}")
+out=$(realpath -m "${1:?usage: bash rebuild.sh OUTPUT [--profile r2s|r2s-lite|r4s] [--factory] [--image PATH]}")
 shift
+export IMT_PROFILE=${IMT_PROFILE:-r2s}
 factory=()
 image="$project/input/base.img.gz"
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --profile) IMT_PROFILE="$2"; shift 2 ;;
         --factory) factory=(--factory); shift ;;
         --image) image=$(realpath "$2"); shift 2 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
 done
 [ ! -e "$out" ] || { echo "Choose a fresh output path"; exit 1; }
-(cd "$project/input" && sha256sum -c SHA256SUMS)
+(cd "$project/input" && grep 'imagebuilder.tar.zst$' SHA256SUMS | sha256sum -c -)
+if [ "$image" = "$project/input/base.img.gz" ]; then
+    (cd "$project/input" && grep 'base.img.gz$' SHA256SUMS | sha256sum -c -)
+fi
 scratch=$(mktemp -d "$HOME/imt-build.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 mkdir tools
 tar --zstd -xf "$project/input/imagebuilder.tar.zst" -C tools --strip-components=1
 cp -r "$project/src" .
+python3 src/boards.py render
 dist="$project/luci-app-abslot/dist"
 (cd "$dist" && sha256sum -c SHA256SUMS)
 mkdir signing

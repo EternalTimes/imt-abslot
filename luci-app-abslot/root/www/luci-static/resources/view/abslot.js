@@ -48,7 +48,7 @@ function storage(s, list) {
         let note = '引导脚本';
         if (slot) note = slot === s.active ? '运行中' : s.ready ? '备用槽就绪' : '写入未完成';
         if (i === 3) note = s.shared ? '跨槽共享' : '挂载或布局异常';
-        return [role, 'mmcblk0p' + (i + 1), size(s.partitions[i] * 512), path || '—',
+        return [role, (s.disk || 'mmcblk0') + 'p' + (i + 1), size(s.partitions[i] * 512), path || '—',
             m ? size(m.avail) : '—', note];
     });
     const tmp = list.find(m => m.mount === '/tmp');
@@ -130,7 +130,7 @@ return view.extend({
         select(location.hash.slice(1));
         return E('div', {}, [
             E('h2', {}, 'A/B 分区与应用'),
-            E('p', {}, node('当前系统 ' + s.active + ' · ' + (mode[s.mode] || s.mode) +
+            E('p', {}, node((s.profile || 'imt-r2s-shared-v2') + ' · 当前系统 ' + s.active + ' · ' + (mode[s.mode] || s.mode) +
                 ' · 已确认 ' + s.confirmed + ' · ' + info.release.revision + ' · Linux ' + info.kernel)),
             !s.shared ? E('div', { class:'alert-message warning' }, '共享区不可用，请检查 /data。') : '',
             s.queued !== 'NONE' ? E('p', {}, node('下次试启动 ' + s.queued.charAt(0) + ' 槽')) : '',

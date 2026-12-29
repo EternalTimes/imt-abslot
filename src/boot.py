@@ -1,5 +1,6 @@
-"""Generate a U-Boot script for the R2S. State is outside SPL and partitions."""
+"""Generate a U-Boot script for Rockchip MMC. State is outside SPL and partitions."""
 from pathlib import Path
+from boards import BOARD
 
 lines = []
 emit = lines.append
@@ -34,7 +35,8 @@ for slot, sector in [('A',0xc018),('B',0xc020)]:
     emit(f'if {read(sector)} && {match("GOOD")}; then setenv ready{slot} yes; fi')
 # Reset key is GPIO0_A0, active low. A failed GPIO read must not select a slot.
 emit('setenv button no')
-emit('if gpio input 0; then sleep 1; if gpio input 0; then setenv button yes; fi; fi')
+if BOARD.reset:
+    emit('if gpio input 0; then sleep 1; if gpio input 0; then setenv button yes; fi; fi')
 for good, other in [('A','B'),('B','A')]:
     emit(f'if test "${{good}}" = {good} && test "${{ready{other}}}" = yes; then')
     emit('if test "${button}" = yes; then')
@@ -54,7 +56,7 @@ for phase in ['selected','fallback']:
         op = '=' if phase=='selected' else '!='
         emit(f'if test "${{chosen}}" {op} {slot} && test "${{ready{slot}}}" = yes; then')
         emit(f'if part uuid mmc ${{devnum}}:{part} uuid && load mmc ${{devnum}}:{part} {addr} /boot/kernel.img; then')
-        emit('setenv bootargs "coherent_pool=2M console=tty1 console=ttyS2,1500000 earlycon=uart8250,mmio32,0xff130000 root=PARTUUID=${uuid} rw rootwait=15 panic=5 imt.slot='+slot+' imt.mode=${mode} imt.left=${remaining}"')
+        emit('setenv bootargs "coherent_pool=2M console=tty1 console=ttyS2,1500000 earlycon=uart8250,mmio32,'+BOARD.uart+' root=PARTUUID=${uuid} rw rootwait=15 panic=5 imt.slot='+slot+' imt.mode=${mode} imt.left=${remaining}"')
         emit('bootm '+addr)
         emit('fi; fi')
     emit('setenv mode fallback')

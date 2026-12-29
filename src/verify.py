@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 from validate_shared import check_links, check_data
+from boards import SYSTEM, FACTORY
 from build import BOOTSTRAP, PARTS, SRC, check, digest, extract, run
 
 out, tools, public = (Path(p).resolve() for p in sys.argv[1:])
@@ -20,12 +21,12 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     for line in (out/'manifest').read_text().splitlines()[1:]:
         board,slot,size,packed,raw=line.split()
         path=out/f'root-{slot}.ext4.gz'
-        assert board=='imt-r2s-shared-v2' and int(size)==4294967296 and digest(path)==packed
+        assert board==SYSTEM and int(size)==4294967296 and digest(path)==packed
         with gzip.open(path,'rb') as f:
             assert hashlib.file_digest(f,'sha256').hexdigest()==raw and f.tell()==int(size)
         roots[slot]=raw
     print('Signed update payloads verified',flush=True)
-    image=out/'imt-r2s-factory.img.gz'
+    image=out/FACTORY
     if image.exists():
         with gzip.open(image,'rb') as f:
             prefix=f.read(32*1024*1024)
@@ -47,7 +48,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
                 check(name)
                 if name in roots:
                     check_links(name)
-                    for source, destpath in BOOTSTRAP.items():
+                    for source, destpath in {**BOOTSTRAP, 'imt-profile':'/etc/imt-profile'}.items():
                         extract(name,destpath,name+'.'+source)
                         assert digest(name+'.'+source)==digest(SRC/source)
                     assert sha.hexdigest()==roots[name]

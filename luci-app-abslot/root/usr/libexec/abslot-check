@@ -1,4 +1,6 @@
 #!/bin/sh
+IMT_DISK=mmcblk0
+[ ! -f /etc/imt-profile ] || . /etc/imt-profile
 # Only print fixed path names, never configuration values.
 case "$1" in
     idle)
@@ -9,12 +11,15 @@ case "$1" in
         [ "$layout" = shared-v2 ] && [ "$active" = "$confirmed" ] && [ "$queued" = NONE ]
         ;;
     paths)
-        if ! grep -q '^/dev/mmcblk0p4 /data ext4 rw,' /proc/mounts ||
+        if ! grep -q "^/dev/${IMT_DISK}p4 /data ext4 rw," /proc/mounts ||
            [ "$(cat /data/.imt-layout 2>/dev/null)" != shared-v2 ]; then
             echo /data
             exit 0
         fi
         while read -r file target; do
+            if [ "$IMT_FULL" = 0 ]; then
+                case "$file" in /usr/bin/htop|/usr/bin/jq) ;; *) continue ;; esac
+            fi
             if [ "$(readlink "$file")" != "$target" ]; then
                 echo "$file"
                 continue

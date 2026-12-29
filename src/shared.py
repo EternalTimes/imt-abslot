@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+from boards import BOARD, APP
 
 APPS = {
     'mihomo': ['/usr/libexec/mihomo'],
@@ -27,6 +28,9 @@ CONFIG = {
     '/etc/openclash':'config/openclash',
     '/etc/cloudflared':'config/cloudflared',
 }
+if not BOARD.full:
+    APPS = {k:APPS[k] for k in ('htop','jq')}
+    CONFIG = {}
 DATA = Path('shared')
 TREE = Path('unpacked')
 
@@ -111,7 +115,7 @@ def make_app(name, paths, tools, out, keys, rev):
             with path.open('rb') as f:
                 archive.addfile(info,f)
     manifest=package/'manifest'
-    manifest.write_text(f'imt-app-v2 {name} {tag} {digest(payload)}\n')
+    manifest.write_text(f'{APP} {name} {tag} {digest(payload)}\n')
     run(tools/'usign','-S','-s',keys/'secret','-m',manifest,'-x',package/'manifest.sig')
     return tag
 

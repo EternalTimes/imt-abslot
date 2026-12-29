@@ -2,8 +2,9 @@
 set -eu
 umask 077
 die() { echo "$*" >&2; exit 1; }
+. /etc/imt-profile
 store=/data/apps
-grep -q '^/dev/mmcblk0p4 /data ext4 rw,' /proc/mounts || die 'Shared partition unavailable'
+grep -q "^/dev/${IMT_DISK}p4 /data ext4 rw," /proc/mounts || die 'Shared partition unavailable'
 [ "$(cat /data/.imt-layout)" = shared-v2 ] || die 'Incompatible shared partition'
 action=${1:-list}
 name=${2:-}
@@ -20,6 +21,7 @@ if [ "$action" = list ]; then
     exit 0
 fi
 check_name "$name"
+case " $IMT_APPS " in *" $name "*) ;; *) die "Unsupported app" ;; esac
 base=$store/$name
 [ -d "$base/versions" ] || die 'Unknown app'
 # abctl already holds the update lock during preflight. Resolve current once.
@@ -43,7 +45,7 @@ case "$action" in
         cd "$stage"
         usign -V -p /etc/imt-ab.pub -m manifest -x manifest.sig
         read -r type app tag sha < manifest
-        [ "$type" = imt-app-v2 ] && [ "$app" = "$name" ] || die 'Wrong package'
+        [ "$type" = "$IMT_APP" ] && [ "$app" = "$name" ] || die 'Wrong package'
         check_name "$tag"
         echo "$sha  payload.tgz" | sha256sum -c -
         next=versions/$tag

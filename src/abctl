@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 umask 077
-disk=/dev/mmcblk0
+. /etc/imt-profile
+disk=/dev/$IMT_DISK
 fail() { echo "$*" >&2; exit 1; }
 read_tag() {
     dd if="$disk" bs=512 skip="$1" count=1 2>/dev/null | head -c 4
@@ -17,7 +18,8 @@ confirm_slot() {
     write_tag 49168 NONE
 }
 load_state() {
-    [ "$(cat /tmp/sysinfo/board_name)" = friendlyarm,nanopi-r2s ] || fail "wrong board"
+    [ "$(cat /tmp/sysinfo/board_name)" = "$IMT_BOARD" ] || fail "wrong board"
+    [ "$(cat /sys/class/block/$IMT_DISK/queue/logical_block_size)" = 512 ] || fail "wrong sector size"
     for part in 1 2 3 4; do
         case "$part" in
             1) start=65536; size=32768 ;;
@@ -25,7 +27,7 @@ load_state() {
             3) start=8519680; size=8388608 ;;
             4) start=16908288; size=43909120 ;;
         esac
-        base=/sys/class/block/mmcblk0p$part
+        base=/sys/class/block/${IMT_DISK}p$part
         [ "$(cat "$base/start")" = "$start" ] && [ "$(cat "$base/size")" = "$size" ] || fail "unexpected IMT shared-v2 geometry"
     done
     case " $(cat /proc/cmdline) " in
@@ -33,7 +35,7 @@ load_state() {
         *" imt.slot=B "*) active=B; other=A; part=3; dest=2; ready=49176 ;;
         *) fail "missing slot" ;;
     esac
-    devno=$(cat /sys/class/block/mmcblk0p$part/dev)
+    devno=$(cat /sys/class/block/${IMT_DISK}p$part/dev)
     awk -v dev="$devno" '$5=="/" && $3==dev {ok=1} END{exit !ok}' /proc/self/mountinfo || fail "wrong root device"
     mode=$(sed -n 's/.* imt.mode=\([^ ]*\).*/\1/p' /proc/cmdline)
     target=${disk}p$dest
@@ -45,6 +47,7 @@ load_state() {
     if [ "$(read_tag "$ready")" = GOOD ]; then available=true; fi
 }
 health() {
+    grep -q "^${disk}p4 /data ext4 rw," /proc/mounts && [ "$(cat /data/.imt-layout)" = shared-v2 ] || return 1
     [ "$(ubus call network.interface.lan status | jsonfilter -e '@.up')" = true ] || return 1
     grep -q ' / ext4 rw,' /proc/mounts || return 1
     netstat -lnt | grep -q ':22 .*LISTEN' || return 1
@@ -60,18 +63,18 @@ install_update() {
     [ "$active" = "$stable" ] || fail "confirm or roll back first"
     [ "$(read_tag 49168)" = NONE ] || fail "trial already queued"
     [ "$(cat /data/.imt-layout)" = shared-v2 ] || fail "Shared data required"
-    for app in mihomo cloudflared yq nexusd mantle openclash jq; do
+    for app in $IMT_REQUIRED; do
         /sbin/appctl verify "$app" >/dev/null || fail "Verify $app before upgrading"
     done
     bundle=$(readlink -f "$1")
     cd "$bundle"
     usign -V -p /etc/imt-ab.pub -m manifest -x manifest.sig
-    line=$(grep "^imt-r2s-shared-v2 $other " manifest)
+    line=$(grep "^$IMT_SYSTEM $other " manifest)
     set -- $line
     [ "$#" = 5 ] && [ "$3" = 4294967296 ] || fail "bad manifest"
     image=root-$other.ext4.gz
     echo "$4  $image" | sha256sum -c -
-    dstdev=$(cat /sys/class/block/mmcblk0p$dest/dev)
+    dstdev=$(cat /sys/class/block/${IMT_DISK}p$dest/dev)
     if awk -v dev="$dstdev" '$3==dev {found=1} END{exit !found}' /proc/self/mountinfo; then
         fail "standby mounted"
     fi
@@ -104,7 +107,7 @@ install_update() {
 load_state
 case "${1:-status}" in
     status)
-        printf '{"layout":"shared-v2","active":"%s","confirmed":"%s","mode":"%s","standby":"%s","ready":%s,"queued":"%.4s"}\n' "$active" "$stable" "$mode" "$other" "$available" "$(read_tag 49168)"
+        printf '{"layout":"shared-v2","profile":"%s","disk":"%s","active":"%s","confirmed":"%s","mode":"%s","standby":"%s","ready":%s,"queued":"%.4s"}\n' "$IMT_SYSTEM" "$IMT_DISK" "$active" "$stable" "$mode" "$other" "$available" "$(read_tag 49168)"
         exit 0 ;;
     health) health; exit $? ;;
 esac
